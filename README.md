@@ -91,7 +91,7 @@
 ```bash
 npm install
 npm run dev        # 開発サーバー（スマホから見るときは npm run dev -- --host）
-npm test           # ユニットテスト（141件）
+npm test           # ユニットテスト（142件）
 npm run build      # dist/ に本番ビルド（sw.js も自動生成）
 npm run preview    # ビルドしたものを確認
 # 総合テスト（ブラウザ）：preview を起動した状態で

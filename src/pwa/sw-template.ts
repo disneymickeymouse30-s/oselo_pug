@@ -13,8 +13,9 @@ const PREFIX = 'pug-reversi-';
 const CACHE = PREFIX + VERSION;
 const PRECACHE = ${JSON.stringify(precache)};
 
+// no-cache：ブラウザに古い index.html が残っていても、サーバーに確かめて新しいほうを入れる（使うと古い版のままになる）
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((f) => new Request(f, { cache: 'no-cache' })))));
 });
 
 self.addEventListener('activate', (e) => {

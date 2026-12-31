@@ -49,6 +49,23 @@ describe('Service Worker', () => {
     expect(() => new Function(sw)).not.toThrow(); // 文法エラーがない
   });
 
+  it('新しい版を取りこむとき、ブラウザに残った古いファイルを使わずサーバーに確かめる', async () => {
+    type InstallEvent = { waitUntil: (p: Promise<void>) => void };
+    const on: Record<string, (e: InstallEvent) => void> = {};
+    let requests: { url: string; cache?: string }[] = [];
+    // Service Worker の中身を、にせの部品の上で動かして、install で何を取りに行くかを見る
+    new Function('self', 'caches', 'Request', sw)(
+      { addEventListener: (type: string, f: (e: InstallEvent) => void) => { on[type] = f; } },
+      { open: async () => ({ addAll: async (list: typeof requests) => { requests = list; } }) },
+      function (url: string, init: { cache: string }) { return { url, cache: init.cache }; },
+    );
+    let done = Promise.resolve();
+    on.install({ waitUntil: (p) => { done = p; } });
+    await done;
+    expect(requests.map((r) => r.url)).toEqual(['./', './assets/index-abc.css', './assets/index-abc.js', './icons/icon-192.png', './index.html']);
+    expect(requests.every((r) => r.cache === 'no-cache')).toBe(true);
+  });
+
   it('ファイルが変わるとバージョンも変わる（キャッシュが更新される）', () => {
     expect(versionOf(['a.js', 'b.css'])).toBe(versionOf(['b.css', 'a.js']));
     expect(versionOf(['a.js'])).not.toBe(versionOf(['a2.js']));
