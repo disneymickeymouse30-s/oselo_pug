@@ -5,8 +5,8 @@
  *  HARD   : 反復深化 + Negamax(α-β枝刈り) + 終盤完全読み、時間制限つき
  */
 import {
-  type Board, type Player, BLACK, EMPTY, CELLS,
-  getFlips, legalMoves, opponent, countPieces,
+  type Board, type BoardKind, type Player, BLACK, EMPTY, HOLE, CELLS,
+  getFlips, legalMoves, opponent, countPieces, kindOf, rowOf, colOf,
 } from './othello';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
@@ -18,27 +18,55 @@ export interface AIOptions {
   random?: () => number;
 }
 
-// 位置の重み（角が最重要、角の隣 X/C は危険）
+// 位置の重み（盤の種類ごと）。normal 以外は自己対戦で比べて決めた値
+//  normal : 角が最重要、角の隣 X/C は危険
+//  round  : 決定的なマスはなく、外まわりの輪を少し重く見る
+//  notch  : なくなった角の両どなり8マスは返されないので、新しい「角」。そのまわりは危険
 // prettier-ignore
-export const WEIGHTS: readonly number[] = [
-  120, -20,  20,   5,   5,  20, -20, 120,
-  -20, -40,  -5,  -5,  -5,  -5, -40, -20,
-   20,  -5,  15,   3,   3,  15,  -5,  20,
-    5,  -5,   3,   3,   3,   3,  -5,   5,
-    5,  -5,   3,   3,   3,   3,  -5,   5,
-   20,  -5,  15,   3,   3,  15,  -5,  20,
-  -20, -40,  -5,  -5,  -5,  -5, -40, -20,
-  120, -20,  20,   5,   5,  20, -20, 120,
-];
-
-const CORNERS = [0, 7, 56, 63];
-// 角が空いているときだけ危険な X 打ち（角の斜め隣）と C 打ち（角の縦横隣）
-const CORNER_NEIGHBORS: Record<number, number[]> = {
-  0: [1, 8, 9],
-  7: [6, 15, 14],
-  56: [48, 57, 49],
-  63: [62, 55, 54],
+const WEIGHTS: Record<BoardKind, readonly number[]> = {
+  normal: [
+    120, -20,  20,   5,   5,  20, -20, 120,
+    -20, -40,  -5,  -5,  -5,  -5, -40, -20,
+     20,  -5,  15,   3,   3,  15,  -5,  20,
+      5,  -5,   3,   3,   3,   3,  -5,   5,
+      5,  -5,   3,   3,   3,   3,  -5,   5,
+     20,  -5,  15,   3,   3,  15,  -5,  20,
+    -20, -40,  -5,  -5,  -5,  -5, -40, -20,
+    120, -20,  20,   5,   5,  20, -20, 120,
+  ],
+  round: [
+      0,   0,  50,  50,  50,  50,   0,   0,
+      0,  50,   0,   0,   0,   0,  50,   0,
+     50,   0,   0,   0,   0,   0,   0,  50,
+     50,   0,   0,   0,   0,   0,   0,  50,
+     50,   0,   0,   0,   0,   0,   0,  50,
+     50,   0,   0,   0,   0,   0,   0,  50,
+      0,  50,   0,   0,   0,   0,  50,   0,
+      0,   0,  50,  50,  50,  50,   0,   0,
+  ],
+  notch: [
+      0,  60, -20,   5,   5, -20,  60,   0,
+     60, -90, -70,   0,   0, -70, -90,  60,
+    -20, -70,   0,   0,   0,   0, -70, -20,
+      5,   0,   0,   0,   0,   0,   0,   5,
+      5,   0,   0,   0,   0,   0,   0,   5,
+    -20, -70,   0,   0,   0,   0, -70, -20,
+     60, -90, -70,   0,   0, -70, -90,  60,
+      0,  60, -20,   5,   5, -20,  60,   0,
+  ],
 };
+
+/** 一度置いたら二度と返されないマス */
+const CORNERS: Record<BoardKind, readonly number[]> = {
+  normal: [0, 7, 56, 63],
+  round: [],
+  notch: [1, 6, 8, 15, 48, 55, 57, 62],
+};
+
+/** そのマスのとなり（縦横ななめ）にある角の一覧。角が空いているあいだは、となりに打つと危ない（X 打ち・C 打ち） */
+const cornersNear = (kind: BoardKind) => Array.from({ length: CELLS }, (_, i) =>
+  CORNERS[kind].includes(i) ? [] : CORNERS[kind].filter((c) => Math.abs(rowOf(c) - rowOf(i)) <= 1 && Math.abs(colOf(c) - colOf(i)) <= 1));
+const NEAR: Record<BoardKind, number[][]> = { normal: cornersNear('normal'), round: cornersNear('round'), notch: cornersNear('notch') };
 
 function countMoves(board: Board, p: Player): number {
   let n = 0;
@@ -48,16 +76,16 @@ function countMoves(board: Board, p: Player): number {
 
 /** player から見た局面評価（大きいほど player 有利） */
 export function evaluate(board: Board, player: Player): number {
+  const kind = kindOf(board);
+  const weights = WEIGHTS[kind];
+  const near = NEAR[kind];
   const opp = opponent(player);
   let pos = 0;
   for (let i = 0; i < CELLS; i++) {
     const c = board[i];
-    if (c === EMPTY) continue;
-    let w = WEIGHTS[i];
-    // 角が既に埋まっていれば、その周辺の減点は無効にする
-    for (const corner of CORNERS) {
-      if (board[corner] !== EMPTY && CORNER_NEIGHBORS[corner].includes(i)) { w = 8; break; }
-    }
+    if (c === EMPTY || c === HOLE) continue;
+    // となりの角がすべて埋まっていれば、その周辺の減点は無効にする
+    const w = near[i].length > 0 && near[i].every((k) => board[k] !== EMPTY) ? 8 : weights[i];
     pos += c === player ? w : -w;
   }
   const myMob = countMoves(board, player);
@@ -65,7 +93,7 @@ export function evaluate(board: Board, player: Player): number {
   const mob = myMob + opMob === 0 ? 0 : (100 * (myMob - opMob)) / (myMob + opMob + 2);
 
   let corner = 0;
-  for (const cidx of CORNERS) {
+  for (const cidx of CORNERS[kind]) {
     if (board[cidx] === player) corner += 1;
     else if (board[cidx] === opp) corner -= 1;
   }
@@ -87,8 +115,9 @@ interface SearchCtx {
   nodes: number;
 }
 
-function orderMoves(moves: number[]): number[] {
-  return moves.slice().sort((a, b) => WEIGHTS[b] - WEIGHTS[a]);
+function orderMoves(board: Board, moves: number[]): number[] {
+  const w = WEIGHTS[kindOf(board)];
+  return moves.slice().sort((a, b) => w[b] - w[a]);
 }
 
 function negamax(
@@ -110,7 +139,7 @@ function negamax(
   if (depth <= 0 && !exact) return evaluate(board, player);
 
   let best = -Infinity;
-  for (const m of orderMoves(moves)) {
+  for (const m of orderMoves(board, moves)) {
     const flips = getFlips(board, m, player);
     // make
     board[m] = player;
@@ -129,7 +158,7 @@ function negamax(
 }
 
 function searchRoot(board: Board, player: Player, depth: number, ctx: SearchCtx, exact: boolean, firstMove?: number) {
-  let moves = orderMoves(legalMoves(board, player));
+  let moves = orderMoves(board, legalMoves(board, player));
   if (firstMove !== undefined) moves = [firstMove, ...moves.filter((m) => m !== firstMove)];
   let bestMove = moves[0];
   let alpha = -Infinity;
@@ -186,7 +215,7 @@ export function pickHard(board: Board, player: Player, timeLimitMs = 900): { mov
   const ctx: SearchCtx = { deadline: start + timeLimitMs, nodes: 0 };
   const empties = countPieces(board).empty;
 
-  let best = orderMoves(moves)[0];
+  let best = orderMoves(board, moves)[0];
   let reached = 0;
 
   // 終盤は最後まで読み切りを試みる

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLACK, WHITE, newGame, playMove, legalMoves, countPieces, winnerOf, passedAfterLastMove,
-  rowOf, colOf, type GameState, type Player,
+  getFlipLines, type BoardKind, type GameState, type Player,
 } from '../core/othello';
 import type { Difficulty } from '../core/ai';
 import { requestAI } from '../services/aiClient';
@@ -19,12 +19,15 @@ import { PugArt } from '../components/PugFace';
 import type { StartPosition } from '../data/challenges';
 import type { PlayDetail } from '../core/modes';
 import { EFFECTS } from '../data/items';
+import { BOARD_KIND_BY_ID } from '../data/boardKinds';
 
 export interface GameConfig {
   mode: '1p' | '2p';
   level: Difficulty;
   /** 1人モードでのプレイヤーの色 */
   human: Player;
+  /** 盤の種類（なければふつう盤） */
+  board?: BoardKind;
   /** 特定の盤面から始める（チャレンジ） */
   start?: StartPosition;
   /** 対戦相手のパグ（大会） */
@@ -51,7 +54,7 @@ export interface ResultPanel {
 }
 
 const startState = (c: GameConfig): GameState =>
-  c.start ? { board: c.start.board.slice(), turn: c.start.turn, lastMove: null, moves: [], over: false } : newGame();
+  c.start ? { board: c.start.board.slice(), turn: c.start.turn, lastMove: null, moves: [], over: false } : newGame(c.board);
 
 const LEVEL_LABEL: Record<Difficulty, string> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' };
 const NAME: Record<Player, string> = { [BLACK]: '黒パグ', [WHITE]: '白パグ' };
@@ -111,17 +114,16 @@ export function GameScreen({ config, settings, onSettings, onExit, outfits, onGa
     moveSeqRef.current++;
     curRef.current = next; // 連打で同じ局面に二重に打たないように
     setHistory((h) => (h[h.length - 1] === state ? [...h, next] : h));
-    // 置いた場所から近い順に反転させる
+    // 置いた場所から近い順に反転させる（まんまる盤の長い線は、間のびしないように早める）
     const delays = new Map<number, number>();
-    const flipped = next.lastMove!.flipped;
-    for (const f of flipped) {
-      const d = Math.max(Math.abs(rowOf(f) - rowOf(pos)), Math.abs(colOf(f) - colOf(pos)));
-      delays.set(f, settings.animation ? 60 + (d - 1) * 80 : 0);
+    for (const line of getFlipLines(state.board, pos, state.turn)) {
+      const step = Math.min(80, 480 / line.length);
+      line.forEach((f, k) => delays.set(f, settings.animation ? 60 + k * step : 0));
     }
     setFlipDelay(delays);
     setHint(null);
     sfx.place();
-    sfx.flip(flipped.length);
+    sfx.flip(next.lastMove!.flipped.length);
     const passed = passedAfterLastMove(next);
     if (passed) {
       const who = config.mode === '1p' ? (passed === config.human ? 'あなた' : 'CPU') : NAME[passed];
@@ -273,14 +275,17 @@ export function GameScreen({ config, settings, onSettings, onExit, outfits, onGa
     ? 'ひきわけ！'
     : config.mode === '1p' ? (humanWon ? 'あなたの勝ち！' : 'CPUの勝ち…') : `${NAME[winner]}の勝ち！`;
   const moveCount = cur.moves.filter((m) => m.pos !== null).length;
+  // ふつう盤は「ひとりであそぶ・NORMAL」、ほかの盤は「まんまる盤・NORMAL」のように出す
+  const special = config.board && config.board !== 'normal' ? BOARD_KIND_BY_ID[config.board].name : null;
+  const title = config.title ?? (config.mode === '1p'
+    ? `${special ?? 'ひとりであそぶ'}・${LEVEL_LABEL[config.level]}`
+    : special ? `${special}・ふたり` : 'ふたりであそぶ');
 
   return (
     <div className="screen game-screen">
       <header className="topbar">
         <button className="icon-btn" onClick={exit} aria-label="もどる">‹</button>
-        <div className="topbar-title">
-          {config.title ?? (config.mode === '1p' ? `ひとりであそぶ・${LEVEL_LABEL[config.level]}` : 'ふたりであそぶ')}
-        </div>
+        <div className="topbar-title">{title}</div>
         <button
           className="icon-btn"
           onClick={() => { const on = !(settings.sound || settings.music); onSettings({ sound: on, music: on }); }}

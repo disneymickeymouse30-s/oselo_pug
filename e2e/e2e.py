@@ -2,6 +2,7 @@
 PUG REVERSI 総合テスト（ブラウザ）
   npm run build && npx vite preview --port 4173 &  のあと  python3 e2e/e2e.py
 - 全機能を通しで操作（新規プレイヤー → 対局 → ミッション → チャレンジ → 大会 → 図鑑 → 着せ替え → 育成 → お庭 → 実績 → プロフィール → 戦績 → 設定）
+- 盤えらび（ふつう盤・まんまる盤・くぼみ盤）：選ぶ → 対局 → 終局、まんまる盤のカーブをまたぐ反転、選んだ盤の保存
 - 6種類の画面サイズで全画面を開き、横はみ出し（レイアウト崩れ）を自動検出
 - 壊れたセーブデータからの復旧
 - オフラインで再読み込みして遊べるか
@@ -215,6 +216,59 @@ async def full_flow(b):
     await ctx.close()
     return path
 
+KINDS = [('ふつう盤', 64), ('まんまる盤', 52), ('くぼみ盤', 60)]
+
+async def boards(b):
+    ctx, pg, errs = await new_page(b, 375, 812, sw=False)
+    await pg.goto(URL); await pg.wait_for_selector('.status-bar'); await dismiss_login(pg)
+    names = await pg.locator('.bp-card b').all_inner_texts()
+    check('盤えらび：タイトル画面に3種類ならぶ', names == [n for n, _ in KINDS], '・'.join(names))
+    selected = lambda: pg.inner_text('.bp-card[aria-pressed="true"] b')
+    check('盤えらび：はじめは「ふつう盤」', await selected() == 'ふつう盤')
+
+    for i, (name, cells) in enumerate(KINDS):
+        await pg.click(f'.bp-card >> nth={i}'); await pg.click('text=ふたりであそぶ'); await pg.wait_for_selector('.board')
+        n = [await pg.locator(x).count() for x in ('.cell', '.disc', '.cell.playable')]
+        check(f'{name}：{cells}マス・駒4つ・置ける場所4つ', n == [cells, 4, 4], str(n))
+        ok = await play_to_end(pg)
+        score = await pg.inner_text('.result-score') if ok else ''
+        check(f'{name}：ふたりで最後まで対局できる', ok, score.replace('\n', ' '))
+        await close_overlays(pg); await pg.click('text=ホームへ'); await pg.wait_for_selector('.bp-card')
+        check(f'{name}：ホームにもどっても選んだまま', await selected() == name)
+
+    # CPU（まんまる盤は最後まで、くぼみ盤は HARD と1手ずつ）
+    await pg.click('.bp-card >> nth=1'); await pg.click('text=ひとりであそぶ'); await pg.click('.level-card.lv-easy'); await pg.click('text=対局スタート！')
+    check('まんまる盤：CPU と最後まで対局できる', await play_to_end(pg))
+    await close_overlays(pg); await pg.click('text=ホームへ'); await pg.wait_for_selector('.bp-card')
+    await pg.click('.bp-card >> nth=2'); await pg.click('text=ひとりであそぶ'); await pg.click('.level-card.lv-hard'); await pg.click('text=対局スタート！')
+    await pg.click('.cell.playable:not([disabled])')
+    try:
+        await pg.wait_for_function("document.querySelectorAll('.disc').length === 6", timeout=15000); ok = True
+    except Exception: ok = False
+    check('くぼみ盤：CPU（HARD）が打ち返す', ok)
+    await back(pg)
+
+    # まんまる盤：b7 に置くと、外まわりを a6 → a3 → b2 → c1 → d1 とまわって e1 の黒とはさむ
+    await pg.click('.bp-card >> nth=1'); await pg.click('text=ふたりであそぶ'); await pg.wait_for_selector('.board')
+    for m in 'c4 e3 f5 b4 c3 c2 b2 c5 b5 a6 a5 a4 c1 e6 a3 d1 d3 e2 e1 f4'.split():
+        await pg.click(f'.cell[aria-label^="{m} "]')
+    arc = ['a6', 'a5', 'a4', 'a3', 'b2', 'c1', 'd1']
+    look = lambda: pg.evaluate("(l) => l.map((m) => document.querySelector(`.cell[aria-label^='${m} ']`).ariaLabel.split(' ')[1])", arc)
+    before = await look()
+    await pg.click('.cell[aria-label^="b7 "]')
+    after = await look()
+    check('まんまる盤：カーブをまたいで7つ返る', before == ['白パグ'] * 7 and after == ['黒パグ'] * 7, ' '.join(arc))
+    await back(pg)
+
+    # 選んだ盤は保存される。チャレンジはいつもふつう盤
+    await pg.reload(); await pg.wait_for_selector('.bp-card')
+    check('盤えらび：再読み込みしても選んだまま', await selected() == 'まんまる盤')
+    await pg.click('.menu-tile >> nth=4'); await pg.wait_for_timeout(400)
+    await pg.click('.stage-card >> nth=0'); await pg.click('text=スタート！'); await pg.wait_for_selector('.goal-strip')
+    check('盤えらび：チャレンジはふつう盤のまま', await pg.locator('.cell').count() == 64)
+    check('盤えらび：エラー0件', not errs, '; '.join(errs[:3]))
+    await ctx.close()
+
 SCREENS = [('ホーム', None), ('図鑑', 0), ('着せ替え', 1), ('育成', 2), ('お庭', 3), ('チャレンジ', 4), ('大会', 5), ('実績', 6), ('戦績', 7)]
 
 async def layout(b, name, w, h, mobile, backup_path):
@@ -239,15 +293,18 @@ async def layout(b, name, w, h, mobile, backup_path):
         if o > 1: bad.append(f'{label}:{o}px')
         await pg.screenshot(path=f'{OUT}/{name}-{label}.png')
         await back(pg)
-    await pg.click('text=ふたりであそぶ'); await pg.wait_for_timeout(500)
-    o = await overflow(pg)
-    if o > 1: bad.append(f'対局:{o}px')
-    # 盤面が画面に収まっているか
-    box = await pg.locator('.board-frame').bounding_box()
-    fits = box and box['x'] >= 0 and box['x'] + box['width'] <= w + 1 and box['y'] + box['height'] <= h + 1
-    await pg.screenshot(path=f'{OUT}/{name}-対局.png')
+    # 3種類の盤が画面に収まっているか
+    outside = []
+    for i, (kind, _) in enumerate(KINDS):
+        await pg.click(f'.bp-card >> nth={i}'); await pg.click('text=ふたりであそぶ'); await pg.wait_for_timeout(500)
+        o = await overflow(pg)
+        if o > 1: bad.append(f'{kind}:{o}px')
+        box = await pg.locator('.board-frame').bounding_box()
+        if not (box and box['x'] >= 0 and box['x'] + box['width'] <= w + 1 and box['y'] + box['height'] <= h + 1): outside.append(kind)
+        await pg.screenshot(path=f'{OUT}/{name}-対局-{kind}.png')
+        await back(pg)
     check(f'レイアウト {name}（{w}×{h}）：横はみ出しなし', not bad, ', '.join(bad))
-    check(f'レイアウト {name}（{w}×{h}）：盤面が画面内', fits, str({k: round(v) for k, v in (box or {}).items()}))
+    check(f'レイアウト {name}（{w}×{h}）：3種類の盤が画面内', not outside, '・'.join(outside) or str({k: round(v) for k, v in box.items()}))
     check(f'レイアウト {name}：エラー0件', not errs, '; '.join(errs[:3]))
     await ctx.close()
 
@@ -260,6 +317,12 @@ async def recovery(b):
         await pg.wait_for_selector('.status-bar', timeout=8000); ok = True
     except Exception: ok = False
     check('復旧：壊れたデータ（JSON破損）でも起動する', ok and not errs, '; '.join(errs[:2]))
+    await ctx.close()
+    # 設定の盤の種類が知らない値
+    ctx, pg, errs = await new_page(b, 375, 812, sw=False)
+    await pg.add_init_script("localStorage.setItem('pug-reversi:settings:v1', '{\"sound\":false,\"board\":\"hexagon\"}');")
+    await pg.goto(URL); await pg.wait_for_selector('.bp-card')
+    check('復旧：知らない盤が保存されていたら「ふつう盤」にもどす', await pg.inner_text('.bp-card[aria-pressed="true"] b') == 'ふつう盤' and not errs)
     await ctx.close()
     # IndexedDB に不正な値
     ctx, pg, errs = await new_page(b, 375, 812, sw=False)
@@ -278,6 +341,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
         backup = await full_flow(b)
+        await boards(b)
         for name, w, h, mobile in [('iPhoneSE', 375, 667, True), ('iPhone12mini', 375, 812, True), ('Pixel7', 412, 915, True),
                                    ('iPad', 768, 1024, True), ('スマホ横', 812, 375, True), ('PC', 1366, 768, False)]:
             await layout(b, name, w, h, mobile, backup)

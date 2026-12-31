@@ -34,7 +34,7 @@ export function SettingsScreen({ save, settings, onSettings, onBack, onRestore }
   settings: Settings;
   onSettings: (p: Partial<Settings>) => void;
   onBack: () => void;
-  onRestore: (s: SaveData, st?: Settings) => void;
+  onRestore: (s: SaveData, st?: Partial<Settings>) => void;
 }) {
   const pwa = usePWA();
   const [toast, setToast] = useState<string | null>(null);
