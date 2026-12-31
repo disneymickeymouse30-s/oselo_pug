@@ -1,8 +1,8 @@
 /* PUG REVERSI Service Worker (自動生成) */
-const VERSION = "1.0.0-jtjd9s";
+const VERSION = "1.0.0-1hsgq8q";
 const PREFIX = 'pug-reversi-';
 const CACHE = PREFIX + VERSION;
-const PRECACHE = ["./","./assets/AchievementScreen-DCY7idZI.js","./assets/ChallengeScreen-DiNiDwrK.js","./assets/CupScreen-BfSByAoG.js","./assets/DressScreen--ekf_Z-F.js","./assets/GardenScreen-cMKUUdN_.js","./assets/IkuseiScreen-CuUo4T4G.js","./assets/MissionScreen-DO0u-hIB.js","./assets/ProfileScreen-BahaVPaE.js","./assets/SettingsScreen-CsWijIip.js","./assets/StatsScreen-DvRXJ9ai.js","./assets/ZukanScreen-BPxrVN-U.js","./assets/ai.worker-D6ZwAaX3.js","./assets/conditions-C__t7bVm.js","./assets/index-D8WXGdZk.css","./assets/index-DeD1NA1n.js","./favicon.svg","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./icons/icon.svg","./index.html","./manifest.webmanifest"];
+const PRECACHE = ["./","./assets/AchievementScreen-BmtCvOAx.js","./assets/ChallengeScreen-r80kYZED.js","./assets/CupScreen-CuJPGCsR.js","./assets/DressScreen-CoRVS4wu.js","./assets/GardenScreen-DdBq0RQF.js","./assets/IkuseiScreen-BZz57950.js","./assets/MissionScreen-BYPyX7Xe.js","./assets/ProfileScreen-8s9KRUGS.js","./assets/SettingsScreen-B6SmsXyN.js","./assets/StatsScreen-DyCztXfV.js","./assets/ZukanScreen-CfWVLOaH.js","./assets/ai.worker-Z0sWdOn8.js","./assets/conditions-C__t7bVm.js","./assets/index-Aq-8WwXG.css","./assets/index-gxL9bcgx.js","./assets/modes-jwcFbIoB.js","./favicon.svg","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./icons/icon.svg","./index.html","./manifest.webmanifest"];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)));

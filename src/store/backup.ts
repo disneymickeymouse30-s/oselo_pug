@@ -13,7 +13,7 @@ export interface BackupFile {
   saveVersion: number;
   exportedAt: string;
   data: SaveData;
-  settings?: Settings;
+  settings?: Partial<Settings>;
 }
 
 export interface BackupSummary {
@@ -34,7 +34,7 @@ export function makeBackup(save: SaveData, settings: Settings | undefined, now =
   return JSON.stringify(file);
 }
 
-export type ParsedBackup = { ok: true; save: SaveData; settings?: Settings; summary: BackupSummary } | { ok: false; reason: string };
+export type ParsedBackup = { ok: true; save: SaveData; settings?: Partial<Settings>; summary: BackupSummary } | { ok: false; reason: string };
 
 /** バックアップを読み込む。古いバージョンのデータは自動で変換（マイグレーション）する */
 export function parseBackup(text: string): ParsedBackup {

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { BLACK, WHITE, type Player } from '../core/othello';
+import { BLACK, WHITE, type BoardKind, type Player } from '../core/othello';
 import type { Difficulty } from '../core/ai';
 import { PugFace, PugArt } from '../components/PugFace';
+import { BoardArt } from '../components/BoardArt';
+import { BOARD_KINDS, BOARD_KIND_BY_ID } from '../data/boardKinds';
 import { PUGS, PUG_BY_ID, RARITY_INFO } from '../data/pugs';
 import type { SaveData } from '../store/save';
 import { StatusBar } from '../components/Status';
@@ -31,9 +33,12 @@ const LEVELS: { id: Difficulty; label: string; desc: string; pug: 'happy' | 'nor
   { id: 'hard', label: 'HARD', desc: '最強パグ', pug: 'surprised' },
 ];
 
-export function HomeScreen({ onStart, lastConfig, save, onNav }: {
+export function HomeScreen({ onStart, lastConfig, board, onBoard, save, onNav }: {
   onStart: (c: GameConfig) => void;
   lastConfig: GameConfig;
+  /** 選んでいる盤 */
+  board: BoardKind;
+  onBoard: (k: BoardKind) => void;
   save: SaveData;
   onNav: (to: HomeNav) => void;
 }) {
@@ -56,7 +61,7 @@ export function HomeScreen({ onStart, lastConfig, save, onNav }: {
   const startSolo = () => {
     const human = color === 'random' ? (Math.random() < 0.5 ? BLACK : WHITE) : color;
     sfx.bark();
-    onStart({ mode: '1p', level, human });
+    onStart({ mode: '1p', level, human, board });
   };
 
   const locked = (stage: number) => {
@@ -115,12 +120,22 @@ export function HomeScreen({ onStart, lastConfig, save, onNav }: {
         {claimable > 0 && <span className="mc-badge">{claimable}つ受け取れる！</span>}
       </button>
 
+      <section className="board-picker" role="group" aria-label="あそぶ盤">
+        {BOARD_KINDS.map((k) => (
+          <button key={k.id} className={`bp-card ${board === k.id ? 'on' : ''}`} aria-pressed={board === k.id} onClick={() => { sfx.tap(); onBoard(k.id); }}>
+            <BoardArt kind={k.id} pieces />
+            <span><b>{k.name}</b><small>{k.cells}マス</small></span>
+          </button>
+        ))}
+        <p>{BOARD_KIND_BY_ID[board].desc}</p>
+      </section>
+
       <section className="main-buttons">
         <button className="big-btn solo" onClick={() => { sfx.tap(); setSheet('solo'); }}>
           <span className="big-ico">🐾</span>
           <span><b>ひとりであそぶ</b><small>CPUと対戦</small></span>
         </button>
-        <button className="big-btn duo" onClick={() => { sfx.bark(); onStart({ mode: '2p', level, human: BLACK }); }}>
+        <button className="big-btn duo" onClick={() => { sfx.bark(); onStart({ mode: '2p', level, human: BLACK, board }); }}>
           <span className="big-ico">🐶</span>
           <span><b>ふたりであそぶ</b><small>1台でかわりばんこ</small></span>
         </button>
@@ -167,7 +182,7 @@ export function HomeScreen({ onStart, lastConfig, save, onNav }: {
               <button className={color === WHITE ? 'on' : ''} onClick={() => setColor(WHITE)}>白パグ<small>後手</small></button>
               <button className={color === 'random' ? 'on' : ''} onClick={() => setColor('random')}>おまかせ</button>
             </div>
-            <button className="btn primary wide" onClick={startSolo}>対局スタート！</button>
+            <button className="btn primary wide" onClick={startSolo}>{board === 'normal' ? '' : `${BOARD_KIND_BY_ID[board].name}で`}対局スタート！</button>
           </div>
         </div>
       )}

@@ -229,6 +229,8 @@ export default function App() {
       {route.name === 'home' && (
         <HomeScreen
           lastConfig={lastConfig}
+          board={settings.board}
+          onBoard={(board) => updateSettings({ board })}
           save={save}
           onNav={(to) => setRoute(to === 'ikusei' ? { name: 'ikusei', back: 'home' } : to === 'profile' ? { name: 'profile', back: 'home' } : { name: to } as Route)}
           onStart={(config) => { setLastConfig(config); setRoute({ name: 'game', config, key: Date.now(), ctx: { kind: 'free' } }); }}
